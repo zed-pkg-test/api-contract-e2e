@@ -1,0 +1,130 @@
+name: Atto exact public HDL metadata and formal qualification
+on:
+  push:
+    branches: [ci/atto-hdl-metadata-formal-20261205-i]
+permissions:
+  contents: read
+jobs:
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.hdl.git 0c95e56931a6de492b82263861feeb06b7a2b27d
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 0c95e56931a6de492b82263861feeb06b7a2b27d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y iverilog
+          iverilog -g2012 -s fifo_exhaustive_histories_tb -o "$RUNNER_TEMP/fifo" rtl/atto_fifo.sv tests/formal/fifo-exhaustive-histories-tb.sv
+          timeout 180 vvp "$RUNNER_TEMP/fifo" | tee "$RUNNER_TEMP/fifo.log"
+          grep -Fx 'FIFO_EXHAUSTIVE_ALL_PASS histories=151263' "$RUNNER_TEMP/fifo.log"
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 268b97d5b82e8d14de4996e46d2f3c863818b953
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 268b97d5b82e8d14de4996e46d2f3c863818b953
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run -c Release --project tests/CallableMetadataPlanV1/CallableMetadataPlanV1.csproj
+          git diff --exit-code
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git e1707afe7a9b82c12338e5566351f9d19b4ce7d5
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e1707afe7a9b82c12338e5566351f9d19b4ce7d5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --edition=2021 --test -D warnings -O src/callable_metadata_plan_v1.rs -o "$RUNNER_TEMP/metadata"
+          "$RUNNER_TEMP/metadata" --nocapture
+          git diff --exit-code
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git a2d1d625771af1d628871ba12b2232f050e7bcb6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a2d1d625771af1d628871ba12b2232f050e7bcb6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          test "$(git hash-object models/messaging-recovery-fence.cpp)" = 83e0aebf89a693a652455d1ef3691e708b57697b
+          for opt in 0 2; do
+            g++ -std=c++20 -O"$opt" -Wall -Wextra -Werror models/messaging-recovery-fence.cpp -lsqlite3 -o "$RUNNER_TEMP/fence"
+            "$RUNNER_TEMP/fence"
+          done
+          clang++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined models/messaging-recovery-fence.cpp -lsqlite3 -o "$RUNNER_TEMP/fence-san"
+          "$RUNNER_TEMP/fence-san"
+          prove models/messaging-recovery-invariants.smt2 'unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  outbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 17e1b67ea9689e237ab877ddc79adc8113a92e01
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 17e1b67ea9689e237ab877ddc79adc8113a92e01
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/messaging-outbox-receiver-dedup-v1.mjs)" = 15e94c9c7e1d55b0d38dcde5d9a99f15c0aa9c1c
+          node models/messaging-outbox-receiver-dedup-v1.mjs
+          git diff --exit-code
+  theatre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Qualify immutable public head
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 8b5615bd3330549afe06a885618e49f2393266b5
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8b5615bd3330549afe06a885618e49f2393266b5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          for f in models/theatre-pubsub-supervision-composition-v1.mjs models/theatre-subscription-credit-epoch-v1.mjs models/theatre-publication-ticket-v1.mjs models/theatre-reliable-fanout-interleavings-v1.mjs models/theatre-director-restart-intensity-v1.mjs; do node "$f"; done
+          for f in scripts/check-theatre-reliable-history-v1.mjs scripts/check-theatre-native-reliable-history-v1.mjs scripts/check-theatre-java-reliable-history-v1.mjs; do node "$f" --self-test; done
+          prove formal/theatre-credit-conservation/model.smt2 'unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code

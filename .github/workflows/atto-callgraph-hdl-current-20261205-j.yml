@@ -1,0 +1,64 @@
+name: Atto public call graph and current RTL formal qualification
+on:
+  push:
+    branches: [ci/atto-callgraph-hdl-current-20261205-j]
+permissions:
+  contents: read
+jobs:
+  graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public head and reference execution
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1c3cc0d3f24d870c2d86dfc16543081e14d17f46
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 1c3cc0d3f24d870c2d86dfc16543081e14d17f46
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object formal/scalar-callable-resolution-v1.mjs)" = 265a0c5e822f446a8119a741a01678d4c05727ac
+          node formal/scalar-callable-resolution-v1.mjs
+          git diff --exit-code
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public head and reference execution
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.hdl.git e9dc28e3d8f7ef078be3cb51d5897444522c2fb9
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e9dc28e3d8f7ef078be3cb51d5897444522c2fb9
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y iverilog yosys
+          iverilog -g2012 -s fifo_exhaustive_histories_tb -o "$RUNNER_TEMP/fifo" rtl/atto_fifo.sv tests/formal/fifo-exhaustive-histories-tb.sv
+          timeout 180 vvp "$RUNNER_TEMP/fifo" | tee "$RUNNER_TEMP/fifo.log"
+          grep -Fx 'FIFO_EXHAUSTIVE_ALL_PASS histories=151263' "$RUNNER_TEMP/fifo.log"
+          node tests/formal/fifo-rtl-induction.mjs | tee "$RUNNER_TEMP/induction.log"
+          for c in 1 2 3 4; do grep -Fx "FIFO_RTL_INDUCTION_PASS capacity=$c width=2" "$RUNNER_TEMP/induction.log"; done
+          git diff --exit-code
+  theatre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Exact public head and reference execution
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git c06bd09ce2ad3c0b540accadb189e7b1e5253e75
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = c06bd09ce2ad3c0b540accadb189e7b1e5253e75
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for f in models/theatre-pubsub-supervision-composition-v1.mjs models/theatre-subscription-credit-epoch-v1.mjs models/theatre-publication-ticket-v1.mjs models/theatre-reliable-fanout-interleavings-v1.mjs models/theatre-director-restart-intensity-v1.mjs; do node "$f"; done
+          for f in scripts/check-theatre-reliable-history-v1.mjs scripts/check-theatre-native-reliable-history-v1.mjs scripts/check-theatre-java-reliable-history-v1.mjs; do node "$f" --self-test; done
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 60s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/theatre-credit-conservation/model.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code

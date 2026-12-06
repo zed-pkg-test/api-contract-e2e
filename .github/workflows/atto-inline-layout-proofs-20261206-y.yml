@@ -1,0 +1,51 @@
+name: Atto public inline product and flattened layout proofs
+on:
+  push:
+    branches: [ci/atto-inline-layout-proofs-20261206-y]
+permissions:
+  contents: read
+jobs:
+  interval:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source and symbolic replay
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 22b39dfd6ce7471eb504f3971607ad2cddc8a9e2
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 22b39dfd6ce7471eb504f3971607ad2cddc8a9e2
+          test "$(git hash-object formal/inline-product-v1/inline-product.smt2)" = 2ff2c1626890930d1a8e702ad6643641274de9fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 90s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/inline-product-v1/inline-product.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/error"
+          test ! -s "$RUNNER_TEMP/error"
+          cat "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat sat sat sat'
+          true
+          git diff --exit-code
+  flatten:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Exact public source and symbolic replay
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 74c3abfa026e7fe79ce0f467a792122cb983d0d1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 74c3abfa026e7fe79ce0f467a792122cb983d0d1
+          test "$(git hash-object verification/flattened-line-layout-v1.smt2)" = c101adb27ed6ea879ddccd90018c789242d56c67
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 90s "$RUNNER_TEMP/z3/bin/z3" -smt2 verification/flattened-line-layout-v1.smt2 > "$RUNNER_TEMP/actual" 2> "$RUNNER_TEMP/error"
+          test ! -s "$RUNNER_TEMP/error"
+          cat "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          node --test verification/flattened-mixed-layout-v1.test.mjs
+          git diff --exit-code

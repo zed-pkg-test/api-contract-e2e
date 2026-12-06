@@ -1,0 +1,51 @@
+name: Atto Java diagnostic and exact ring proof retry
+on:
+  push:
+    branches: [ci/atto-java-diagnostic-ring-20261205-g]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Diagnose guest stderr without relaxing assertions
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 96b6508161aeca2d69f6675c74f81e3af9268811
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 96b6508161aeca2d69f6675c74f81e3af9268811
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('src/test/java/dev/oreslang/SharedScalarCallOrderGuestTest.java')
+          s=p.read_text()
+          old='assertEquals(0, err.size(), id);'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'assertEquals(0, err.size(), () -> "guest stderr: " + err.toString(java.nio.charset.StandardCharsets.UTF_8));'))
+          PY
+          git diff --stat
+          mvn -B -ntp -Dtest=SharedScalarCallOrderGuestTest -DfailIfNoTests=true test
+  ring64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Replay unchanged 64-bit proof with extended timeout
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9cfc6be8e73e05fbedabb3056e8e962ae5aebab1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9cfc6be8e73e05fbedabb3056e8e962ae5aebab1
+          test "$(git hash-object formal/bounded-queue-ring-machine-64-v1.smt2)" = 8a790653a952019db93f9eda8b4a6da8a6c80df7
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 480s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/bounded-queue-ring-machine-64-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code

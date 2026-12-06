@@ -1,0 +1,44 @@
+name: Atto playground exact public PR 299 qualification
+on:
+  push:
+    branches: [ci/atto-playground-299-exact-20261205]
+permissions:
+  contents: read
+jobs:
+  pinned-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch public source without credentials and verify exact tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-lang.github.io.git dde9495463024772f959696f3733542cdd255049
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = dde9495463024772f959696f3733542cdd255049
+          test "$(git -C source rev-parse HEAD^{tree})" = 2485130234e4412dffb222de0493f6cdd22a3e42
+          cd source/play
+          test "$(sha256sum public/atto_compiler.wasm | cut -d' ' -f1)" = 28b6ac3b382edebf72cea203fa7ecbff9cdd59036fb40dd31f6114f07d92d849
+      - name: Execute pinned compiler guest and negative oracles
+        working-directory: source/play
+        run: node --test tests/pinned-preview-admission.test.mjs tests/example-backend-profile.test.mjs tests/showcase-catalog.test.mjs tests/showcase-deep-links.test.mjs tests/example-catalog.test.mjs
+      - name: Full playground regression
+        working-directory: source/play
+        run: npm test
+      - name: Chromium real worker guest runs
+        working-directory: source/play
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          npm run test:browser
+          npm run test:e2e
+          npm run test:project
+      - name: Verify source remained unchanged
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = dde9495463024772f959696f3733542cdd255049
+          git -C source diff --exit-code

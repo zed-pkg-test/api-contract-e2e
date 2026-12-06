@@ -1,0 +1,173 @@
+name: Atto exact public formal suite
+on:
+  push:
+    branches: [ci/atto-formal-suite-20261205-d]
+permissions:
+  contents: read
+jobs:
+  ring:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 9cfc6be8e73e05fbedabb3056e8e962ae5aebab1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9cfc6be8e73e05fbedabb3056e8e962ae5aebab1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          prove formal/bounded-queue-ring-machine-32-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat'; prove formal/bounded-queue-ring-machine-64-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code
+  fifo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 880799e86cb7398c291f3bc150d500b7dc417dc1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 880799e86cb7398c291f3bc150d500b7dc417dc1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          node formal/bounded-queue-ticket-cancel-v1.mjs; prove formal/bounded-queue-count-induction-v1.smt2 'unsat unsat unsat unsat sat sat'; prove formal/bounded-queue-fifo-induction-v1.smt2 'unsat unsat unsat unsat unsat sat sat'; prove formal/bounded-queue-ring-refinement-v1.smt2 'unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code
+  receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f66205db9b3255c0dd47296f4a5a9fcae69e4e10
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f66205db9b3255c0dd47296f4a5a9fcae69e4e10
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 models/check-durable-receipt-equivalence.py
+          git diff --exit-code
+  messaging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4c758dad02baa3dcbc568dce5d03a07dd18a6baf
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 4c758dad02baa3dcbc568dce5d03a07dd18a6baf
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node models/messaging-device-cursor-v1.mjs
+          git diff --exit-code
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-common-source.git 7a742b2cda62d9c3a2a8cf9a91a236bde6a20d13
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 7a742b2cda62d9c3a2a8cf9a91a236bde6a20d13
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          prove formal/integer-xor/model.smt2 'unsat unsat unsat unsat unsat unsat unsat sat sat sat'; prove formal/theatre-shard-remainder/model.smt2 'unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-target-profiles.git a6f7aa6c4e78a337062033c822a501e81a3ddeb6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a6f7aa6c4e78a337062033c822a501e81a3ddeb6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          node --test tests/native-policy-v1.test.mjs; prove tests/NativePolicyAdmissionV1.smt2 'unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  theatre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and independent reference qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1d2169e4c6926fc95200e05f4aca74195998e31a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 1d2169e4c6926fc95200e05f4aca74195998e31a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          for f in models/theatre-pubsub-supervision-composition-v1.mjs models/theatre-subscription-credit-epoch-v1.mjs models/theatre-publication-ticket-v1.mjs models/theatre-reliable-fanout-interleavings-v1.mjs models/theatre-director-restart-intensity-v1.mjs; do node "$f"; done; node scripts/check-theatre-reliable-history-v1.mjs --self-test; prove formal/theatre-credit-conservation/model.smt2 'unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code

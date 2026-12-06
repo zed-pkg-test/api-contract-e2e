@@ -1,0 +1,24 @@
+name: Forge exact public scalar callable compiler qualification
+on:
+  push:
+    branches: [ci/atto-forge-callables-20261206-l]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build actual scalar compiler and execute immutable corpus plus controls
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 980fbc8c61a5c38f031a2bfe9d28d43486d9fc1a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 980fbc8c61a5c38f031a2bfe9d28d43486d9fc1a
+          test "$(git rev-parse HEAD^{tree})" = 2b8df4c7deb246b646ad05018aa7e8f066c7ce56
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          cmake -DROOT="$PWD" -DFORGE="$RUNNER_TEMP/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+          git diff --exit-code

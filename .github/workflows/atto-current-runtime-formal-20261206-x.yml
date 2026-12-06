@@ -1,0 +1,86 @@
+name: Atto current runtime and formal exact qualification
+on:
+  push:
+    branches: [ci/atto-current-runtime-formal-20261206-x]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 9c8146f99a5663af3770d1275be77406097b0c31
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9c8146f99a5663af3770d1275be77406097b0c31
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in g++ clang++; do
+            for test in native_actor_membership_test native_actor_membership_epoch_test; do
+              "$cc" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -I src/main/cpp "tests/$test.cpp" -o "$RUNNER_TEMP/test"
+              timeout 90 "$RUNNER_TEMP/test"
+            done
+          done
+          git diff --exit-code
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git bb101870b78820922ea78e9da05edaeebfc7d8e6
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = bb101870b78820922ea78e9da05edaeebfc7d8e6
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          javac --release 21 -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java tests/native/TaskCancellation{Batch,Runtime,Dispatch}Litmus.java
+          for mode in normal interpreter; do
+            args=(); if [[ "$mode" == interpreter ]]; then args=(-Xint); fi
+            for test in Batch Runtime Dispatch; do timeout 60 java "${args[@]}" -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.TaskCancellation${test}Litmus"; done
+          done
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=2 https://github.com/atto-lang/atto-source.net.git 81d302043d3ef99c23d0ae9ff25b307c9b0eb861
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 81d302043d3ef99c23d0ae9ff25b307c9b0eb861
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git rev-parse HEAD^2)" = ab27621d4d35decb3354f49d50abf53a1864734d
+          dotnet run -c Release --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj | tee "$RUNNER_TEMP/test.log"
+          grep -Fx 'CPU/GPU graph checked overflow verified' "$RUNNER_TEMP/test.log"
+          grep -E '^SUITE_LEDGER ran=[1-9][0-9]* failed=0$' "$RUNNER_TEMP/test.log"
+          git diff --exit-code
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-common-source.git be5e24752e1be58befd7bd5e4667c2944f6ceaa7
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = be5e24752e1be58befd7bd5e4667c2944f6ceaa7
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/reconcile-policy-reference.test.mjs
+          sudo apt-get update -qq && sudo apt-get install -y z3
+          z3 -smt2 verification/reconcile-policy-v1.smt2 | tee "$RUNNER_TEMP/solver"
+          test "$(grep -E '^(sat|unsat|unknown)$' "$RUNNER_TEMP/solver" | paste -sd ' ')" = 'unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code

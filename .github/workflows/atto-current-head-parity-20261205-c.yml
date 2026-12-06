@@ -1,0 +1,122 @@
+name: Atto current head public model and channel qualification
+on:
+  push:
+    branches: [ci/atto-current-head-parity-20261205-c]
+permissions:
+  contents: read
+jobs:
+  theatre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Replay every reviewed model and SMT obligation
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 277cce342933bd4bada059b80927f6e422c23a15
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 277cce342933bd4bada059b80927f6e422c23a15
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for pair in             'a24db6b72f9f5a7ff8dc997a65a4e88abcd36370 models/theatre-pubsub-supervision-composition-v1.mjs'             '247b24f7fdf2171918dae6ab607a2f9c9d4a5d7a models/theatre-subscription-credit-epoch-v1.mjs'             '6bf398d89833e55cde5d20967a95264d6220345b models/theatre-publication-ticket-v1.mjs'             '85201712022654f7cebf6004f064178a5a57fc0b models/theatre-reliable-fanout-interleavings-v1.mjs'             'f2123c3bd906e0cc6a79470231fcb52a7c68ab84 models/theatre-director-restart-intensity-v1.mjs'; do
+            read -r blob path <<< "$pair"
+            test "$(git hash-object "$path")" = "$blob"
+            node "$path"
+          done
+          test "$(git hash-object formal/theatre-credit-conservation/model.smt2)" = efad61d8e5c290c2bc1e3f12253406c6aab77e0d
+          python3 -m venv "$RUNNER_TEMP/theatre-z3"
+          "$RUNNER_TEMP/theatre-z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/theatre-z3/bin:$PATH"
+          test "$(z3 -version | awk '{print $3}')" = 4.13.3
+          timeout 60s z3 -smt2 formal/theatre-credit-conservation/model.smt2 > "$RUNNER_TEMP/actual"
+          cat "$RUNNER_TEMP/actual"
+          printf '%s\n' unsat unsat unsat unsat unsat sat sat sat > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
+          git diff --exit-code
+  channel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, head: c552897516a799d82757ad720984fffff4db747e, dir: tests}
+          - {repo: atto-source.forge, head: 685041448d0c78c59f184ef5f1e1c1b28f6483a9, dir: verification}
+    steps:
+      - name: Native host channel and concurrent history replay
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$REPO.git" "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$DIR/native_channel_ring_identity_test.cpp")" = b8d0821a25b9a59936db9203b6f1db21ced328a2
+          test "$(git hash-object "$DIR/native_channel_concurrent_history_test.cpp")" = 178af3dfabd819519b7363e42a652f71f1302927
+          header="$(find . -path '*/oreslang/runtime/NativeSelectableI64Channel.hpp' -print -quit)"
+          test -n "$header"
+          inc="${header%/oreslang/runtime/NativeSelectableI64Channel.hpp}"
+          for compiler in g++ clang++; do
+            for opt in O1 O2; do
+              for test in ring_identity concurrent_history; do
+                "$compiler" -std=c++20 -pthread "-$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer -I"$inc" "$DIR/native_channel_${test}_test.cpp" -o "$RUNNER_TEMP/channel"
+                if [[ "$test" == ring_identity ]]; then
+                  "$RUNNER_TEMP/channel" | grep -Fx 'NATIVE_RING_IDENTITY_PASS histories=108 capacities=6'
+                else
+                  "$RUNNER_TEMP/channel" | grep -Fx 'NATIVE_FIFO_LINEARIZABILITY_PASS histories=3072 capacities=3 negative_controls=1'
+                fi
+              done
+            done
+          done
+          git diff --exit-code
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Actual Java linked guest corpus
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.java.git 96b6508161aeca2d69f6675c74f81e3af9268811
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 96b6508161aeca2d69f6675c74f81e3af9268811
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          mvn -B -ntp -Dtest=SharedScalarCallOrderGuestTest -DfailIfNoTests=true test | tee "$RUNNER_TEMP/java.log"
+          grep -Fx 'JAVA_SCALAR_CALL_ORDER_PASS executed=48 negative=2 profile=serverJit' "$RUNNER_TEMP/java.log"
+          git diff --exit-code
+  net-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Native toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y clang zlib1g-dev binutils file jq
+      - name: Actual NET NativeAOT pilot (six of 48, no full parity claim)
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.net.git 100623f1fbcb3a6ebcfafe1f0b4e5a2c42d4bb96
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 100623f1fbcb3a6ebcfafe1f0b4e5a2c42d4bb96
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          bash verification/shared-scalar-call-order.sh 0 | tee "$RUNNER_TEMP/net.log"
+          grep -Fx 'NET_SCALAR_CALL_ORDER_PASS shard=0 executed=6 negative=2' "$RUNNER_TEMP/net.log"
+          git diff --exit-code

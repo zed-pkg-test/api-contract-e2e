@@ -1,0 +1,31 @@
+name: Atto exact Java scalar guest JVMCI qualification
+on:
+  push:
+    branches: [ci/atto-java-jvmci-20261205-h]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: graalvm
+          java-version: '25'
+      - name: Execute original strict scalar guest assertions
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 96b6508161aeca2d69f6675c74f81e3af9268811
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 96b6508161aeca2d69f6675c74f81e3af9268811
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          java -version
+          java -XX:+UnlockExperimentalVMOptions -XX:+EnableJVMCI -version
+          export JAVA_TOOL_OPTIONS="-XX:+UnlockExperimentalVMOptions -XX:+EnableJVMCI"
+          mvn -B -ntp -Dtest=SharedScalarCallOrderGuestTest -DfailIfNoTests=true test | tee "$RUNNER_TEMP/actual"
+          grep -Fx 'JAVA_SCALAR_CALL_ORDER_PASS executed=48 negative=2 profile=serverJit' "$RUNNER_TEMP/actual"
+          git diff --exit-code

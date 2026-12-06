@@ -1,0 +1,104 @@
+name: Atto current exact public proof replay
+on:
+  push:
+    branches: [ci/atto-current-proof-replay-20261206-ae]
+permissions:
+  contents: read
+jobs:
+  borrow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact head and execute proof checks
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 78601dc36a19170f8952fe73a03fe5c419c4422b
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 78601dc36a19170f8952fe73a03fe5c419c4422b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 research/versioned-borrow/atto_versioned_borrow_model.py
+          node research/versioned-borrow/split_registration.mjs
+          git diff --exit-code
+  stop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact head and execute proof checks
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git cef0dda72732fad5d2fa18166732ab4abde8f3d8
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = cef0dda72732fad5d2fa18166732ab4abde8f3d8
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          node formal/durable-stop-hibernation-reference.mjs
+          node formal/durable-stop-identity-reference.mjs
+          prove formal/durable-stop-induction.smt2 "$(printf 'unsat %.0s' {1..11}; printf 'sat %.0s' {1..6}; printf sat)"
+          prove formal/CheckedAtomicSubI64.smt2 'unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          prove formal/inline-product-v1/write-granule.smt2 'unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact head and execute proof checks
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git f367e3a44ca4b5efc1572702c0fef86ca71039d4
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = f367e3a44ca4b5efc1572702c0fef86ca71039d4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          node --test verification/flattened-mixed-layout-v1.test.mjs
+          node verification/flattened-layout-symbolic.mjs > "$RUNNER_TEMP/model.smt2"
+          expected="$(for i in {1..2}; do printf 'unsat %.0s' {1..4}; printf 'sat '; done; for i in {1..11}; do printf 'unsat %.0s' {1..7}; printf 'sat '; done; printf 'sat sat sat')"
+          prove "$RUNNER_TEMP/model.smt2" "$expected"
+          prove verification/flattened-aggregate-copy-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat sat sat sat sat'
+          git diff --exit-code
+  clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify exact head and execute proof checks
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 76014692751b010c59b4c2db5c10366a37842fbb
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 76014692751b010c59b4c2db5c10366a37842fbb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          prove formal/ready-list-bounded-dispatch-clock-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          node models/ready-list-dispatch-clock-v1.mjs
+          git diff --exit-code

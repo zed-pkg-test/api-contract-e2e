@@ -1,0 +1,39 @@
+name: Atto combined exact-head formal replay
+on:
+  push:
+    branches: [ci/atto-combined-formal-20261205]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch exact public combined tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 4faad93cc44900335c6ec4740ac8c0af76e53458
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 4faad93cc44900335c6ec4740ac8c0af76e53458
+          test "$(git -C source rev-parse HEAD^{tree})" = eebad8ba96d1d4278000f57123eef087d88a9f69
+          test "$(git -C source hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+      - name: Execute both formal suites
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 tests/test_playground_preview_refinement_v1.py -v
+          node formal/incremental_invalidation_finite_oracle.mjs
+          node formal/incremental_topology_finite_oracle.mjs
+          node formal/incremental_publication_finite_oracle.mjs
+          node formal/scalar_call_slot_permutation_oracle.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/scalar_call_slot_relocation.smt2 > "$RUNNER_TEMP/slot-proof.out"
+          printf '%s\n' old_binding unsat new_binding unsat permutation_equivalence unsat swapped_binding unsat order_observable_for_distinct_arguments unsat stale_slots_mutant_witness sat swapped_arguments_mutant_witness sat > "$RUNNER_TEMP/slot-proof.expected"
+          diff -u "$RUNNER_TEMP/slot-proof.expected" "$RUNNER_TEMP/slot-proof.out"
+          cat "$RUNNER_TEMP/slot-proof.out"
+          git diff --exit-code

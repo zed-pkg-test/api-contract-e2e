@@ -1,0 +1,63 @@
+name: Atto current-head public formal replay
+on:
+  push:
+    branches: [ci/atto-updated-formal-20261206-q]
+permissions:
+  contents: read
+jobs:
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public commit and replay
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 50c9ce787c0329240ea399bdadad4811b4ec8876
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 50c9ce787c0329240ea399bdadad4811b4ec8876
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 90s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/mailbox-bounded-progress-budget-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat unsat sat sat'
+          python3 models/messaging-outbox-sqlite.py
+          python3 models/messaging-outbox-linearizability.py
+          git diff --exit-code
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public commit and replay
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git e6aef7cec7fd6c52de9650f35fce6b27b24d37ea
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e6aef7cec7fd6c52de9650f35fce6b27b24d37ea
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in reconciliation lifecycle wide-count watch async-receipt; do node "tests/desired-state-$model-v1.model.mjs"; done
+          git diff --exit-code
+  middleware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Verify immutable public commit and replay
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git bd8783454d5731509f0ad36e0ab15fd8040d1c11
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = bd8783454d5731509f0ad36e0ab15fd8040d1c11
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in actor-middleware-generation-v1 actor-middleware-generation-v2 supervisor-middleware-v1 supervisor-middleware-policy-v1 supervisor-overlapping-failures-v1 theatre-supervisor-placement-policy-v1 theatre-crash-reconciliation-v1 theatre-middleware-trace-v1 middleware-owned-completion-v1 actor-terminal-drain-v1 native-preparation-stop-v1 middleware-admission-settlement-v1 actor-terminal-receipt-v1 supervisor-receipt-i64-v1; do node "models/$model.mjs"; done
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++20 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer models/supervisor-receipt-i64-v1.cpp -o "$RUNNER_TEMP/receipts"
+              "$RUNNER_TEMP/receipts"
+            done
+          done
+          git diff --exit-code

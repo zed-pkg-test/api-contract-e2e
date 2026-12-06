@@ -1,0 +1,28 @@
+name: Forge integrated regression replay
+on:
+  push:
+    branches: [ci/atto-forge-integrated-retry-20261206-n]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Verify both merge parents and execute scalar regression suite
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=2 https://github.com/atto-lang/atto-source.forge.git 5aa5cb9a1066cd7a3c466ec3b3f9b35f3e5a8501
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5aa5cb9a1066cd7a3c466ec3b3f9b35f3e5a8501
+          test "$(git rev-parse HEAD^1)" = 3b6c95715a21370acfcee137c5b590ffe50193cc
+          test "$(git rev-parse HEAD^2)" = 1800837585d1bdd4bb118e76820df3857678c371
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2 --target forge_scalar scalar_lexer_test scalar_parser_test scalar_lexer_parser_fuzz_test scalar_eval_test scalar_emit_test
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^(scalar_lexer_test|scalar_parser_test|scalar_lexer_parser_fuzz_test|scalar_eval_test|scalar_emit_test|scalar_guest_pipeline|scalar_guest_conformance|shared_checked_i64_native_guests|scalar_cli_diagnostics|scalar_guest_reproducibility|scalar_check_only)$'
+          cmake -DROOT="$PWD" -DFORGE="$PWD/build/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+          git diff --exit-code

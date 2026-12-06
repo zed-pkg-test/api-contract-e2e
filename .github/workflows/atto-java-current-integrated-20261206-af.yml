@@ -1,0 +1,34 @@
+name: Java exact current-main cancellation integration
+on:
+  push:
+    branches: [ci/atto-java-current-integrated-20261206-af]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Merge immutable public heads and execute full focused regressions
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git -c credential.helper= fetch --no-tags https://github.com/atto-lang/atto-source.java.git 3140dfd91470b7c374c2c42b7e3d7ecd059d35eb 258d5063a392b47961f06bd8a09a96cd6c251f61
+          git checkout --detach 3140dfd91470b7c374c2c42b7e3d7ecd059d35eb
+          git -c user.name=Qualification -c user.email=qualification@example.invalid merge --no-ff --no-edit 258d5063a392b47961f06bd8a09a96cd6c251f61
+          test "$(git rev-parse HEAD^1)" = 3140dfd91470b7c374c2c42b7e3d7ecd059d35eb
+          test "$(git rev-parse HEAD^2)" = 258d5063a392b47961f06bd8a09a96cd6c251f61
+          git log -1 --format='INTEGRATED_HEAD_TREE %H %T'
+          git diff --exit-code
+          "$JAVA_HOME_21_X64/bin/javac" --release 21 -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java tests/native/TaskCancellation{Batch,Runtime,Dispatch}Litmus.java
+          for mode in normal interpreter; do
+            args=(); if [[ "$mode" == interpreter ]]; then args=(-Xint); fi
+            for test in Batch Runtime Dispatch; do timeout 60 "$JAVA_HOME_21_X64/bin/java" "${args[@]}" -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.TaskCancellation${test}Litmus"; done
+          done
+          mvn -B -ntp -Dtest=TaskCancellationTest,TaskScopeTest,TaskScopeRetirementHookFailureTest,StructuredTaskScopeV2Test,SharedScalarCallOrderGuestTest -DfailIfNoTests=true test
+          git diff --exit-code

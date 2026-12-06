@@ -1,0 +1,123 @@
+name: Atto exact public ready-list, mailbox and membership qualification
+on:
+  push:
+    branches: [ci/atto-ready-membership-embedded-20261206-t]
+permissions:
+  contents: read
+jobs:
+  ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git b33479e0edc2108ed0c3bad7f3cfdeecdd3c28bb
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = b33479e0edc2108ed0c3bad7f3cfdeecdd3c28bb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          prove formal/dynamic-ready-list-rank-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  stdio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git e0ef6dcfa229c1eed72a0c476db02dc838d6564e
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e0ef6dcfa229c1eed72a0c476db02dc838d6564e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90s z3 -smt2 "$1" > "$RUNNER_TEMP/actual"
+            cat "$RUNNER_TEMP/actual"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = "$2"
+          }
+          prove formal/sealed-stdio-drain-charge-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code
+  embedded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform.embedded.git 60dd6f189eb451df3cbe4be867ded091b80d98f1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 60dd6f189eb451df3cbe4be867ded091b80d98f1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for cc in gcc clang; do
+            for opt in 1 2; do
+              cmake -S . -B "build-$cc-$opt" -DCMAKE_C_COMPILER="$cc" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-O$opt -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+              cmake --build "build-$cc-$opt" --target test_embedded_mailbox_exhaustive
+              ctest --test-dir "build-$cc-$opt" -R '^mailbox_exhaustive_93312_histories$' --no-tests=error --output-on-failure -V
+            done
+          done
+          git diff --exit-code
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 44324f10e02d5787512c6970ab1cd72bdebbeb2b
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 44324f10e02d5787512c6970ab1cd72bdebbeb2b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in reconciliation lifecycle wide-count watch async-receipt; do node "tests/desired-state-$model-v1.model.mjs"; done
+          python3 tests/desired-state-sqlite-crash-v1.py
+          python3 tests/desired-state-controller-race-v1.py
+          git diff --exit-code
+  membership:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git a559dded4069b86f98e641aa3c25e2427c9ba848
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a559dded4069b86f98e641aa3c25e2427c9ba848
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/theatre-membership-edge-identity-v1.mjs)" = d2f163ca30abd728a25a14e42c9073de1709fcfc
+          node models/theatre-membership-edge-identity-v1.mjs
+          git diff --exit-code
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.wasm.git 3bf2549099475c5d69c1d84de6972e7a1fa771b5
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 3bf2549099475c5d69c1d84de6972e7a1fa771b5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y clang lld
+          node --test tests/pooled-actors.test.mjs
+          git diff --exit-code

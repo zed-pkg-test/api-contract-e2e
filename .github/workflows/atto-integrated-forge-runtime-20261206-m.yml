@@ -1,0 +1,144 @@
+name: Atto integrated Forge and exact public runtime references
+on:
+  push:
+    branches: [ci/atto-integrated-forge-runtime-20261206-m]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 5aa5cb9a1066cd7a3c466ec3b3f9b35f3e5a8501
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5aa5cb9a1066cd7a3c466ec3b3f9b35f3e5a8501
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git rev-parse HEAD^2)" = 1800837585d1bdd4bb118e76820df3857678c371
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2 --target forge_scalar scalar_lexer_test scalar_parser_test scalar_lexer_parser_fuzz_test scalar_eval_test scalar_emit_test
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^(scalar_lexer_test|scalar_parser_test|scalar_lexer_parser_fuzz_test|scalar_eval_test|scalar_emit_test|scalar_guest_pipeline|scalar_guest_conformance|shared_checked_i64_native_guests|scalar_cli_diagnostics|scalar_guest_reproducibility|scalar_check_only)$'
+          cmake -DROOT="$PWD" -DFORGE="$PWD/build/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+          git diff --exit-code
+  middleware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 5112b22a388c9f7b742612110401aaa6a1dd97c4
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5112b22a388c9f7b742612110401aaa6a1dd97c4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in actor-middleware-generation-v1 actor-middleware-generation-v2 supervisor-middleware-v1 supervisor-middleware-policy-v1 supervisor-overlapping-failures-v1 theatre-supervisor-placement-policy-v1 theatre-crash-reconciliation-v1 theatre-middleware-trace-v1 middleware-owned-completion-v1 actor-terminal-drain-v1 native-preparation-stop-v1 middleware-admission-settlement-v1 actor-terminal-receipt-v1 supervisor-receipt-i64-v1; do
+            echo "HOST_ONLY $model"
+            node "models/$model.mjs"
+          done
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++20 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer models/supervisor-receipt-i64-v1.cpp -o "$RUNNER_TEMP/receipts"
+              "$RUNNER_TEMP/receipts"
+            done
+          done
+          git diff --exit-code
+  cranelift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.cranelift.git 522a0a56922d83809587aefd3769c9a072100580
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 522a0a56922d83809587aefd3769c9a072100580
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          rustc --edition=2021 --test -O tests/proxy_mailbox_ticket_v1.rs -o "$RUNNER_TEMP/mailbox"
+          "$RUNNER_TEMP/mailbox" --nocapture
+          git diff --exit-code
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 1f07c26e7ce6d4016655225059f95ff08980e1c3
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 1f07c26e7ce6d4016655225059f95ff08980e1c3
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 90s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/mailbox-close-drain-rank-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git a5fb27decd6fe59c05c454947ca6a9613e1628ad
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a5fb27decd6fe59c05c454947ca6a9613e1628ad
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/theatre-stage-independent-service-v1.mjs)" = 8d7fc71db3fb597a6727e40a316e4e5eecd840d5
+          node models/theatre-stage-independent-service-v1.mjs
+          git diff --exit-code
+  outbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 334dfbc7beec3340a7173e4fdaeeb80f434087f4
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 334dfbc7beec3340a7173e4fdaeeb80f434087f4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/messaging-outbox-sqlite.py)" = 9179c47d1cfe0e75a4534e59512d22aae743ba59
+          python3 models/messaging-outbox-sqlite.py
+          git diff --exit-code
+  hdl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.hdl.git cc1f5abe7a64e4bf67bd9b1da0bab0d656d02f46
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = cc1f5abe7a64e4bf67bd9b1da0bab0d656d02f46
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y iverilog yosys z3
+          timeout 120s z3 -smt2 tests/formal/fifo-explicit-pointer.smt2 > "$RUNNER_TEMP/pointers.log"
+          for cap in 1 2 3 4 8 16; do printf '%s\n' unsat unsat unsat unsat unsat unsat sat; done > "$RUNNER_TEMP/pointers.expected"
+          diff -u "$RUNNER_TEMP/pointers.expected" "$RUNNER_TEMP/pointers.log"
+          node tests/formal/fifo-rtl-replay.mjs
+          iverilog -g2012 -s fifo_independent_lanes_tb -o "$RUNNER_TEMP/fifo-independent" rtl/atto_fifo.sv tests/formal/fifo-independent-lanes-tb.sv
+          vvp "$RUNNER_TEMP/fifo-independent" | tee "$RUNNER_TEMP/fifo-independent.log"
+          grep -Fx 'FIFO_INDEPENDENT_LANES_PASS peer_records=64' "$RUNNER_TEMP/fifo-independent.log"
+          iverilog -g2012 -s fifo_exhaustive_histories_tb -o "$RUNNER_TEMP/fifo-exhaustive" rtl/atto_fifo.sv tests/formal/fifo-exhaustive-histories-tb.sv
+          timeout 180 vvp "$RUNNER_TEMP/fifo-exhaustive" | tee "$RUNNER_TEMP/fifo-exhaustive.log"
+          grep -Fx 'FIFO_EXHAUSTIVE_ALL_PASS histories=151263' "$RUNNER_TEMP/fifo-exhaustive.log"
+          test "$(git hash-object --no-filters tests/formal/fifo-rtl-induction.mjs)" = 4fecc3be97a39acdd06e45eaf1b4e810f9271016
+          node tests/formal/fifo-rtl-induction.mjs
+          git diff --exit-code

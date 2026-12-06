@@ -1,0 +1,103 @@
+name: Atto public cancellation membership and compiler qualification
+on:
+  push:
+    branches: [ci/atto-cancellation-membership-20261206-w]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git ee4690309645a925ec3eb7a3fc04a828294cf914
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ee4690309645a925ec3eb7a3fc04a828294cf914
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          javac --release 21 -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/TaskCancellation.java src/main/java/dev/oreslang/runtime/TaskCancellationBatch.java tests/native/TaskCancellationBatchLitmus.java tests/native/TaskCancellationRuntimeLitmus.java
+          for mode in normal interpreter; do
+            args=()
+            if [[ "$mode" == interpreter ]]; then args=(-Xint); fi
+            timeout 45s java "${args[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.TaskCancellationBatchLitmus
+            timeout 45s java "${args[@]}" -cp "$RUNNER_TEMP/classes" dev.oreslang.runtime.TaskCancellationRuntimeLitmus
+          done
+          git diff --exit-code
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 9c8146f99a5663af3770d1275be77406097b0c31
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 9c8146f99a5663af3770d1275be77406097b0c31
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for compiler in g++ clang++; do
+            for opt in -O1 -O2; do
+              "$compiler" -std=c++17 "$opt" -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -I src/main/cpp tests/native_actor_membership_epoch_test.cpp -o "$RUNNER_TEMP/membership-epoch"
+              timeout 60s "$RUNNER_TEMP/membership-epoch"
+            done
+          done
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git ab27621d4d35decb3354f49d50abf53a1864734d
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ab27621d4d35decb3354f49d50abf53a1864734d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run -c Release --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj | tee "$RUNNER_TEMP/test.log"
+          grep -F 'CpuGpuExecutionGraphTests.Run' "$RUNNER_TEMP/test.log"
+          git diff --exit-code
+  common:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-common-source.git 02903226e67930b64441106ea609214832497b6d
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 02903226e67930b64441106ea609214832497b6d
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/reconcile-policy-reference.test.mjs
+          git diff --exit-code
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact public source and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 8e66be25ca8ca44729bffc98182f39899444fa02
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8e66be25ca8ca44729bffc98182f39899444fa02
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          mvn -B -ntp -Dtest=SharedScalarCallOrderGuestTest -DfailIfNoTests=true test | tee "$RUNNER_TEMP/actual"
+          grep -Fx 'JAVA_SCALAR_CALL_ORDER_PASS executed=48 negative=2 profile=serverJit' "$RUNNER_TEMP/actual"
+          git diff --exit-code

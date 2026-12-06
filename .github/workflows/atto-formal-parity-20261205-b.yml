@@ -1,0 +1,96 @@
+name: Atto public exact-head formal and compiler qualification
+on:
+  push:
+    branches: [ci/atto-formal-parity-20261205-b]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {pr: 1474, head: d8886c414f17167dbb2adae457f6a9cab5399fb2, script: models/latest-slot-telemetry-v1.mjs}
+          - {pr: 1476, head: 3df1264727f0e49a97c0e932e774d6f0ce3e9901, script: models/latest-slot-telemetry-concurrent-v1.mjs}
+          - {pr: 1475, head: 277cce342933bd4bada059b80927f6e422c23a15, script: models/theatre-pubsub-supervision-composition-v1.mjs}
+          - {pr: 1477, head: b8a36b6bc5c7a80c3036bd035f6347b11fbcdf82, script: models/virtual-actor-durable-receipts-v1.mjs}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public source and formal reference replay
+        env:
+          HEAD: ${{ matrix.head }}
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-platform-conformance.git "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          git hash-object "$SCRIPT"
+          node "$SCRIPT"
+          if [[ "$SCRIPT" == models/theatre-pubsub-supervision-composition-v1.mjs ]]; then
+            node models/theatre-subscription-credit-epoch-v1.mjs
+            node models/theatre-publication-ticket-v1.mjs
+            node models/theatre-reliable-fanout-interleavings-v1.mjs
+            sudo apt-get update -qq
+            sudo apt-get install -y z3
+            test "$(z3 formal/theatre-credit-conservation/model.smt2 | paste -sd ' ' -)" = 'unsat unsat unsat unsat unsat sat sat sat'
+          fi
+          git diff --exit-code
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public Forge compiler and native guests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags https://github.com/atto-lang/atto-source.forge.git 6ac9ce805178b757b4b061cbde40638a05f5ba5a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 6ac9ce805178b757b4b061cbde40638a05f5ba5a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          cmake -DROOT="$PWD" -DFORGE="$RUNNER_TEMP/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+          git diff --exit-code
+  channel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {repo: atto-source.llvm, head: 3e2c24212adb18fec287c75d38e60fbcf4f7b7d9, file: tests/native_channel_ring_identity_test.cpp}
+          - {repo: atto-source.forge, head: c45575f63a2eaa8ce72e6923a2817c4386c9e419, file: verification/native_channel_ring_identity_test.cpp}
+    steps:
+      - name: Exact source host channel test GCC and Clang
+        env:
+          REPO: ${{ matrix.repo }}
+          HEAD: ${{ matrix.head }}
+          FILE: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --depth=1 --no-tags "https://github.com/atto-lang/$REPO.git" "$HEAD"
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = "$HEAD"
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object "$FILE")" = b8d0821a25b9a59936db9203b6f1db21ced328a2
+          header="$(find . -path '*/oreslang/runtime/NativeSelectableI64Channel.hpp' -print -quit)"
+          test -n "$header"
+          inc="${header%/oreslang/runtime/NativeSelectableI64Channel.hpp}"
+          for compiler in g++ clang++; do
+            for opt in O1 O2; do
+              "$compiler" -std=c++20 "-$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer -I"$inc" "$FILE" -o "$RUNNER_TEMP/ring"
+              "$RUNNER_TEMP/ring" | grep -Fx 'NATIVE_RING_IDENTITY_PASS histories=108 capacities=6'
+            done
+          done
+          git diff --exit-code

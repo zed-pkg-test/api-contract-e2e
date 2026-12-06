@@ -1,0 +1,23 @@
+name: Atto current public reconciliation recovery
+on:
+  push:
+    branches: [ci/atto-recovery-current-20261206-s]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify exact public source and replay all models
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 8020802ad79af757d513355baeaf78ca03157d24
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 8020802ad79af757d513355baeaf78ca03157d24
+          test "$(git hash-object tests/desired-state-sqlite-crash-v1.py)" = 63a76bd7b944da44893c96705f01c90c4dae1dbc
+          for model in reconciliation lifecycle wide-count watch async-receipt; do node "tests/desired-state-$model-v1.model.mjs"; done
+          python3 tests/desired-state-sqlite-crash-v1.py
+          git diff --exit-code

@@ -1,0 +1,163 @@
+name: Atto public layout task and runtime proof qualification
+on:
+  push:
+    branches: [ci/atto-layout-task-reconcile-20261206-aa]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git 7fb8165133b976bbf2fb72ee1d5357a92315de24
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 7fb8165133b976bbf2fb72ee1d5357a92315de24
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cargo test --locked --lib collection_layout
+          cargo test --locked --test collection_layout_main_parser
+          git diff --exit-code
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git bfacd8b75f0848716288ed0b74141ca6d1967f5b
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = bfacd8b75f0848716288ed0b74141ca6d1967f5b
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90 z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/out")" = "$2"
+          }
+          node formal/ResearchTaskScopePhysicalJoinV2.mjs
+          prove formal/PhysicalJoinInductiveV1.smt2 'unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git 5f99de7c3cbd87b738a0ef81805c4efa4414ee25
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 5f99de7c3cbd87b738a0ef81805c4efa4414ee25
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/supervisor-middleware-policy-slot.test.mjs
+          git diff --exit-code
+  negative:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 10750fe8a3b5b0bc37b73e1db1c134bd3f21195e
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 10750fe8a3b5b0bc37b73e1db1c134bd3f21195e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run -c Release --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj | tee "$RUNNER_TEMP/log"
+          grep -E '^SUITE_LEDGER ran=[1-9][0-9]* failed=0$' "$RUNNER_TEMP/log"
+          git diff --exit-code
+  u32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git beed79c471ee6a53a57c2ea5334b3ee5fc8bfdfb
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = beed79c471ee6a53a57c2ea5334b3ee5fc8bfdfb
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90 z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/out")" = "$2"
+          }
+          prove formal/inline-product-v1/inline-product.smt2 'unsat unsat unsat unsat unsat sat sat sat'
+          prove formal/inline-product-v1/checked-u32-access.smt2 'unsat unsat unsat unsat unsat sat sat sat sat'
+          git diff --exit-code
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 89f3d399b741e874b727bbd89db0adf700632179
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 89f3d399b741e874b727bbd89db0adf700632179
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 90 z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(paste -sd ' ' "$RUNNER_TEMP/out")" = "$2"
+          }
+          prove verification/flattened-machine-refinement-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git e8b6350e757540354dd9917c3785297830b0b9fa
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = e8b6350e757540354dd9917c3785297830b0b9fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node models/ready-list-identity-refinement-v1.mjs
+          git diff --exit-code
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact public source and execute tests
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 56b4e5cfd10361fbbab3cf7ec53be62b27ac70c9
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 56b4e5cfd10361fbbab3cf7ec53be62b27ac70c9
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in reconciliation lifecycle wide-count watch async-receipt provider-recovery inflight-watch; do node "tests/desired-state-$model-v1.model.mjs"; done
+          python3 tests/desired-state-sqlite-crash-v1.py
+          python3 tests/desired-state-controller-race-v1.py
+          git diff --exit-code

@@ -1,0 +1,160 @@
+name: Atto public regression and formal qualification
+on:
+  push:
+    branches: [ci/atto-regression-formal-20261206-ac]
+permissions:
+  contents: read
+jobs:
+  net:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.net.git 3cc55da2bf1b86f4ba82b7e70fae0f84e613fe2a
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 3cc55da2bf1b86f4ba82b7e70fae0f84e613fe2a
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          dotnet run -c Release --project verification/Ores.Net.Tests/Ores.Net.Tests.csproj | tee "$RUNNER_TEMP/log"
+          grep -E '^SUITE_LEDGER ran=[1-9][0-9]* failed=0$' "$RUNNER_TEMP/log"
+          grep -Fx 'GPU_LEGACY_REGION_CASES=7 FRONTEND_REJECTIONS=14 COMMENT_CONTROLS=2' "$RUNNER_TEMP/log"
+          git diff --exit-code
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 29d5f443a58c593f12c08fb8c541ba41cc657c66
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 29d5f443a58c593f12c08fb8c541ba41cc657c66
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y clang lld z3
+          bash ci/test-flattened-proof-transcripts.sh
+          bash ci/check-flattened-proof-transcripts.sh
+          for opt in 0 2; do
+            clang -std=c11 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all verification/flattened-mixed-native-reference.c -o "$RUNNER_TEMP/native"
+            "$RUNNER_TEMP/native"
+            clang --target=wasm32-unknown-unknown -ffreestanding -nostdlib -O"$opt" -Wl,--no-entry -Wl,--export=run_layout_checks verification/flattened-mixed-native-reference.c -o "$RUNNER_TEMP/ref.wasm"
+            node -e 'WebAssembly.instantiate(require("fs").readFileSync(process.argv[1])).then(({instance})=>{const n=instance.exports.run_layout_checks();console.log("HOST_MODEL_ONLY wasm cases="+n);if(n!==63)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})' "$RUNNER_TEMP/ref.wasm"
+          done
+          git diff --exit-code
+  borrow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 659f03e76ac7a9fd466cf970350ab58040b9cea9
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 659f03e76ac7a9fd466cf970350ab58040b9cea9
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 research/versioned-borrow/atto_versioned_borrow_model.py
+          node research/versioned-borrow/split_registration.mjs
+          git diff --exit-code
+  stop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git cf3dd4d3827012938d9ec3b22b6531d133a309b5
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = cf3dd4d3827012938d9ec3b22b6531d133a309b5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          node formal/durable-stop-hibernation-reference.mjs
+          node formal/durable-stop-identity-reference.mjs
+          prove formal/durable-stop-induction.smt2 "$(printf 'unsat %.0s' {1..11}; printf 'sat %.0s' {1..6}; printf sat)"
+          git diff --exit-code
+  layout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git db481a3b23f2df2720e89d761469b2e7a0998136
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = db481a3b23f2df2720e89d761469b2e7a0998136
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          node --test verification/flattened-mixed-layout-v1.test.mjs
+          node verification/flattened-layout-symbolic.mjs > "$RUNNER_TEMP/model.smt2"
+          expected="$(for i in {1..2}; do printf 'unsat %.0s' {1..4}; printf 'sat '; done; for i in {1..11}; do printf 'unsat %.0s' {1..7}; printf 'sat '; done; printf 'sat sat sat')"
+          prove "$RUNNER_TEMP/model.smt2" "$expected"
+          git diff --exit-code
+  clock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 542b3f034daff758f9411b13914398a56331e388
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 542b3f034daff758f9411b13914398a56331e388
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          export PATH="$RUNNER_TEMP/z3/bin:$PATH"
+          prove() {
+            timeout 180s z3 -smt2 "$1" > "$RUNNER_TEMP/out" 2> "$RUNNER_TEMP/err"
+            test ! -s "$RUNNER_TEMP/err"
+            cat "$RUNNER_TEMP/out"
+            test "$(grep -Ex 'unsat|sat|unknown' "$RUNNER_TEMP/out" | paste -sd ' ')" = "$2"
+          }
+          prove formal/ready-list-bounded-dispatch-clock-v1.smt2 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  fair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Verify public commit and execute qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 906c241beefa923b4b5904aec23ab4d9dd5df2d2
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 906c241beefa923b4b5904aec23ab4d9dd5df2d2
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in reconciliation lifecycle wide-count watch async-receipt provider-recovery inflight-watch fair-dispatch retry-budget; do node "tests/desired-state-$model-v1.model.mjs"; done
+          python3 tests/desired-state-sqlite-crash-v1.py
+          python3 tests/desired-state-controller-race-v1.py
+          git diff --exit-code

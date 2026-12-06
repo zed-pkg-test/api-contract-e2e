@@ -1,0 +1,93 @@
+name: Atto exact public JS FIFO and formal references
+on:
+  push:
+    branches: [ci/atto-js-fifo-formal-20261206-k]
+permissions:
+  contents: read
+jobs:
+  js:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public head and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.js.git a1c8472a730cacedfc2208ac0c88c9255e80d1ad
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a1c8472a730cacedfc2208ac0c88c9255e80d1ad
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/selectable-i64-fifo-history.test.mjs
+          git diff --exit-code
+  director:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public head and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git a2362ab41f64dd1e193822f7fc019bee48955a92
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = a2362ab41f64dd1e193822f7fc019bee48955a92
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          test "$(git hash-object models/theatre-director-ordered-recovery-v1.mjs)" = 5c760e900383f1a477bd44677113f722853df40c
+          node models/theatre-director-ordered-recovery-v1.mjs
+          git diff --exit-code
+  allocator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public head and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-target-profiles.git 68d4a5664d14cb1085c4fdfce39ca56664dab5d4
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 68d4a5664d14cb1085c4fdfce39ca56664dab5d4
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node --test tests/allocator-ledger-v1.test.mjs
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 60s "$RUNNER_TEMP/z3/bin/z3" -smt2 tests/AllocatorLedgerV1.smt2 | tee "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat sat sat sat'
+          git diff --exit-code
+  middleware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact public head and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 3f1ad631f6c5bcbaf23882635ad7bfe3f40305a5
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 3f1ad631f6c5bcbaf23882635ad7bfe3f40305a5
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in actor-middleware-generation-v1 actor-middleware-generation-v2 supervisor-middleware-v1 supervisor-middleware-policy-v1 supervisor-overlapping-failures-v1 theatre-supervisor-placement-policy-v1 theatre-crash-reconciliation-v1 theatre-middleware-trace-v1 middleware-owned-completion-v1 actor-terminal-drain-v1 native-preparation-stop-v1 middleware-admission-settlement-v1 supervisor-receipt-i64-v1; do
+            echo "HOST_ONLY $model"
+            node "models/$model.mjs"
+          done
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++20 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer models/supervisor-receipt-i64-v1.cpp -o "$RUNNER_TEMP/receipts"
+              "$RUNNER_TEMP/receipts"
+            done
+          done
+          git diff --exit-code

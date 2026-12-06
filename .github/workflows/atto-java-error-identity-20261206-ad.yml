@@ -1,0 +1,40 @@
+name: Java task error identity and cancellation regression
+on:
+  push:
+    branches: [ci/atto-java-error-identity-20261206-ad]
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [5cc9009dd7af954abb9f656b276a98b1e35c4e15,258d5063a392b47961f06bd8a09a96cd6c251f61]
+    steps:
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Exact source and task regression
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git ${{ matrix.head }}
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = ${{ matrix.head }}
+          if [[ "${{ matrix.head }}" == 258d5063a392b47961f06bd8a09a96cd6c251f61 ]]; then
+            git -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.java.git 5cc9009dd7af954abb9f656b276a98b1e35c4e15
+            git checkout FETCH_HEAD -- src/test/java/dev/oreslang/StructuredTaskScopeV2Test.java
+            git diff --cached --stat
+            export PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            javac --release 21 -Xlint:all,-removal -Werror -d "$RUNNER_TEMP/classes" src/main/java/dev/oreslang/runtime/TaskCancellation{,Batch,Dispatch}.java tests/native/TaskCancellation{Batch,Runtime,Dispatch}Litmus.java
+            for mode in normal interpreter; do
+              args=(); if [[ "$mode" == interpreter ]]; then args=(-Xint); fi
+              for test in Batch Runtime Dispatch; do timeout 60 java "${args[@]}" -cp "$RUNNER_TEMP/classes" "dev.oreslang.runtime.TaskCancellation${test}Litmus"; done
+            done
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+          mvn -B -ntp -Dtest=TaskCancellationTest,TaskScopeTest,TaskScopeRetirementHookFailureTest,StructuredTaskScopeV2Test -DfailIfNoTests=true test

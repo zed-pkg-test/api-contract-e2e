@@ -1,0 +1,115 @@
+name: Atto closed entry compiler and public formal reference qualification
+on:
+  push:
+    branches: [ci/atto-closed-entry-formal-20261206-o]
+permissions:
+  contents: read
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git d22615f166f65dae4a5e800ba1d215afb4fcd3fc
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = d22615f166f65dae4a5e800ba1d215afb4fcd3fc
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel 2 --target forge_scalar scalar_lexer_test scalar_parser_test scalar_lexer_parser_fuzz_test scalar_eval_test scalar_emit_test
+          ctest --test-dir build --no-tests=error --output-on-failure -R '^(scalar_lexer_test|scalar_parser_test|scalar_lexer_parser_fuzz_test|scalar_eval_test|scalar_emit_test|scalar_guest_pipeline|scalar_guest_conformance|shared_checked_i64_native_guests|scalar_cli_diagnostics|scalar_guest_reproducibility|scalar_check_only)$'
+          test "$(git hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+          cmake -DROOT="$PWD" -DFORGE="$PWD/build/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+          git diff --exit-code
+  rank:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 438d0592b1acab5f55908ab4a805ecc12688a150
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 438d0592b1acab5f55908ab4a805ecc12688a150
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          python3 -m venv "$RUNNER_TEMP/z3"
+          "$RUNNER_TEMP/z3/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: z3-solver==4.13.3.0
+          timeout 90s "$RUNNER_TEMP/z3/bin/z3" -smt2 formal/mailbox-bounded-progress-budget-v1.smt2 | tee "$RUNNER_TEMP/actual"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/actual")" = 'unsat unsat unsat unsat unsat unsat unsat sat sat'
+          git diff --exit-code
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 921da84c5b899dc41dfe76e3431df9a094e066fa
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 921da84c5b899dc41dfe76e3431df9a094e066fa
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in reconciliation lifecycle wide-count watch; do node "tests/desired-state-$model-v1.model.mjs"; done
+          git diff --exit-code
+  ensemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 76b5624706cb22d011c1bfe42df3d0f0b0753f9e
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 76b5624706cb22d011c1bfe42df3d0f0b0753f9e
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          node models/theatre-portable-inflight-ownership-v1.mjs
+          git diff --exit-code
+  cas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git aa90bc3340f7d36a9ca792bca1a37cac82bc28ee
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = aa90bc3340f7d36a9ca792bca1a37cac82bc28ee
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          sudo apt-get update -qq && sudo apt-get install -y z3
+          python3 formal/replay_checked_atomic_cas_progress.py
+          python3 -O formal/replay_checked_atomic_cas_progress.py
+          bash -n formal/replay_checked_atomic_cas_progress.sh
+          bash formal/replay_checked_atomic_cas_progress.sh
+          test -z "$(git status --porcelain --untracked-files=all)"
+          git diff --exit-code
+  middleware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Exact public commit and qualification
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 255126417b4987d46d25cbd331dbf12dbb40aca1
+          git -C source checkout --detach FETCH_HEAD
+          cd source
+          test "$(git rev-parse HEAD)" = 255126417b4987d46d25cbd331dbf12dbb40aca1
+          git log -1 --format='SOURCE_HEAD_TREE %H %T'
+          for model in actor-middleware-generation-v1 actor-middleware-generation-v2 supervisor-middleware-v1 supervisor-middleware-policy-v1 supervisor-overlapping-failures-v1 theatre-supervisor-placement-policy-v1 theatre-crash-reconciliation-v1 theatre-middleware-trace-v1 middleware-owned-completion-v1 actor-terminal-drain-v1 native-preparation-stop-v1 middleware-admission-settlement-v1 actor-terminal-receipt-v1 supervisor-receipt-i64-v1; do node "models/$model.mjs"; done
+          for compiler in g++ clang++; do
+            for opt in 1 2; do
+              "$compiler" -std=c++20 -Wall -Wextra -Werror -O"$opt" -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer models/supervisor-receipt-i64-v1.cpp -o "$RUNNER_TEMP/receipts"
+              "$RUNNER_TEMP/receipts"
+            done
+          done
+          git diff --exit-code

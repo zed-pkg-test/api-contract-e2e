@@ -1,0 +1,148 @@
+name: Atto shared scalar and preview formal exact-head qualification
+on:
+  push:
+    branches: [ci/atto-shared-scalar-formal-20261205]
+permissions:
+  contents: read
+jobs:
+  llvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify immutable public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.llvm.git 1276d4fcce72c7cc3eed120183301ae691fa1546
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 1276d4fcce72c7cc3eed120183301ae691fa1546
+          test "$(git -C source rev-parse HEAD^{tree})" = 3a08e6e578fd3a5cd482d1705dd5ecf441d29e00
+          test "$(git -C source hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+      - name: Execute actual qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin atto-llvm
+          node tests/shared_scalar_call_order_guest.mjs llvm target/debug/atto-llvm
+      - name: Verify unchanged tracked source
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = 1276d4fcce72c7cc3eed120183301ae691fa1546
+          git -C source diff --exit-code
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify immutable public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.rs.git fa319865cfe9551124d48f3a9cb8b879d54e31e3
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = fa319865cfe9551124d48f3a9cb8b879d54e31e3
+          test "$(git -C source rev-parse HEAD^{tree})" = f27c919637b26b4ab7ba3ad05e8cc58826b66c45
+          test "$(git -C source hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+      - name: Execute actual qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          cargo build --locked --bin attoc
+          node tests/shared_scalar_call_order_guest.mjs wasm target/debug/attoc
+      - name: Verify unchanged tracked source
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = fa319865cfe9551124d48f3a9cb8b879d54e31e3
+          git -C source diff --exit-code
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify immutable public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-source.forge.git 6ac9ce805178b757b4b061cbde40638a05f5ba5a
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6ac9ce805178b757b4b061cbde40638a05f5ba5a
+          test "$(git -C source rev-parse HEAD^{tree})" = dc54b234ebcc6f35e2cc0dbedf6d6e9c2852a51f
+          test "$(git -C source hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+      - name: Execute actual qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/forge_scalar.cpp -o "$RUNNER_TEMP/forge_scalar"
+          cmake -DROOT="$PWD" -DFORGE="$RUNNER_TEMP/forge_scalar" -DCXX="$(command -v c++)" -DOUT_DIR="$RUNNER_TEMP/scalar-call-order" -P tests/scalar_call_order_native.cmake
+      - name: Verify unchanged tracked source
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = 6ac9ce805178b757b4b061cbde40638a05f5ba5a
+          git -C source diff --exit-code
+  scalar_formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify immutable public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git b0e868a799e9f23cd5b21c486b67aa38e0a43918
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = b0e868a799e9f23cd5b21c486b67aa38e0a43918
+          test "$(git -C source rev-parse HEAD^{tree})" = 803adefa8d44a9d73d52b2d62b76ae6bf7e1b2b5
+          test "$(git -C source hash-object fixtures/incremental-scalar-call-order-v1.json)" = db5f2bdce2878ea7b1376b62cbb2b6ef930da61b
+      - name: Execute actual qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          node formal/incremental_invalidation_finite_oracle.mjs
+          node formal/incremental_topology_finite_oracle.mjs
+          node formal/incremental_publication_finite_oracle.mjs
+          node formal/scalar_call_slot_permutation_oracle.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 -smt2 formal/scalar_call_slot_relocation.smt2 > "$RUNNER_TEMP/slot-proof.out"
+          printf '%s\n' old_binding unsat new_binding unsat permutation_equivalence unsat swapped_binding unsat order_observable_for_distinct_arguments unsat stale_slots_mutant_witness sat swapped_arguments_mutant_witness sat > "$RUNNER_TEMP/slot-proof.expected"
+          diff -u "$RUNNER_TEMP/slot-proof.expected" "$RUNNER_TEMP/slot-proof.out"
+      - name: Verify unchanged tracked source
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = b0e868a799e9f23cd5b21c486b67aa38e0a43918
+          git -C source diff --exit-code
+  preview_formal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify immutable public source and tree
+        run: |
+          set -euo pipefail
+          git init source
+          git -C source -c credential.helper= fetch --no-tags --depth=1 https://github.com/atto-lang/atto-platform-conformance.git 6247e77ccbc27dbe2bce8292f789b77fc3ca904b
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = 6247e77ccbc27dbe2bce8292f789b77fc3ca904b
+          test "$(git -C source rev-parse HEAD^{tree})" = eb4b6ecaa508fc890f2527134cb9031b79c05e88
+          true
+      - name: Execute actual qualification
+        working-directory: source
+        run: |
+          set -euo pipefail
+          python3 tests/test_playground_preview_refinement_v1.py -v
+      - name: Verify unchanged tracked source
+        if: always()
+        run: |
+          test "$(git -C source rev-parse HEAD)" = 6247e77ccbc27dbe2bce8292f789b77fc3ca904b
+          git -C source diff --exit-code
